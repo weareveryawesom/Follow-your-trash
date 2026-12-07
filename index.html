@@ -39,14 +39,16 @@ button{font:600 14px Inter,sans-serif;color:#fff;background:var(--blue);border:0
 #fb{position:fixed;top:70px;left:20px;right:20px;z-index:5;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-size:14px}
 @media(max-width:640px){.ch{align-items:flex-end;padding:90px 14px 22px}.card{max-width:none;width:100%;padding:18px}h1{font-size:30px}h2{font-size:25px}.brand{font-size:17px}select{font-size:16px;max-width:56vw}.lb{font-size:11px;padding:2px 5px}.legend{display:flex;top:calc(58px + env(safe-area-inset-top,0px));left:12px;right:auto;bottom:auto;gap:10px;padding:5px 9px;font-size:11px}.legend div{margin:0}.legend .d{display:none}}
 @media(max-width:640px){.ch{padding:96px 12px 14px}.card{padding:14px 16px;border-radius:16px;max-height:44svh;overflow-y:auto;-webkit-overflow-scrolling:touch}h1{font-size:24px;margin-bottom:8px}h2{font-size:21px;margin-bottom:8px}.card p{font-size:14px;line-height:1.4;margin-bottom:8px}.card .sm{font-size:12px}.k{font-size:11px;margin-bottom:4px}.row{font-size:13px;padding:5px 0}.big strong{font-size:26px}.big span{font-size:11px}.top{padding:10px 12px;gap:8px}.brand{font-size:16px;line-height:1.05}select{font-size:15px;padding:7px 10px}}
+.zc{position:fixed;right:12px;top:calc(66px + env(safe-area-inset-top,0px));z-index:5;display:flex;flex-direction:column;gap:8px}.zc button{width:44px;height:44px;padding:0;font:600 22px/1 Inter,sans-serif;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:12px;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}.zc button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 </style></head>
 <body>
 <canvas id="gl"></canvas><div id="labels"></div><div id="tip"></div>
 <div id="fb" hidden>Your browser can’t draw the 3D map, but the story below still works.</div>
 <div class="top"><div class="brand">Follow Your <i>Trash</i></div><select id="pick" aria-label="Choose your community district"></select></div>
 <div class="legend"><div><span class="dot" style="background:var(--blue)"></span>Trash</div><div><span class="dot" style="background:var(--green)"></span>Recycling<span class="d"> (paper, metal, glass, plastic)</span></div><div><span class="dot" style="background:var(--lime)"></span>Organics</div></div>
+<div class="zc" role="group" aria-label="Map zoom"><button id="zin" aria-label="Zoom in" title="Zoom in">+</button><button id="zout" aria-label="Zoom out" title="Zoom out">−</button><button id="zrs" aria-label="Reset view" title="Reset view">↺</button></div>
 <main>
-<section class="ch" data-ch="0"><div class="card"><p class="k">Chapter 1 · The curb</p><h1>Where does your trash go?</h1><p>Each tower is a New York City community district. Its height is the tons of trash put out at the curb over the last 12 months. Tap a tower or use the menu to pick yours, and drag to rotate the map.</p><div id="c0"></div></div></section>
+<section class="ch" data-ch="0"><div class="card"><p class="k">Chapter 1 · The curb</p><h1>Where does your trash go?</h1><p>Each tower is a New York City community district. Its height is the tons of trash put out at the curb over the last 12 months. Tap a tower or use the menu to pick yours, drag to rotate the map, and pinch or use + / − to zoom.</p><div id="c0"></div></div></section>
 <section class="ch" data-ch="1"><div class="card"><p class="k">Chapter 2 · The sort</p><h2>Then it gets sorted</h2><div id="c1"></div></div></section>
 <section class="ch" data-ch="2"><div class="card"><p class="k">Chapter 3 · The transfer station</p><h2>Trucks head to a transfer station</h2><div id="c2"></div></div></section>
 <section class="ch" data-ch="3"><div class="card"><p class="k">Chapter 4 · The journey out</p><h2>Then it leaves the city</h2><div id="c3"></div></div></section>
@@ -62,7 +64,7 @@ const proj=(lon,lat)=>[(lon-LON0)*KX,(lat-LAT0)*KY];
 const fmt=n=>Math.round(n).toLocaleString('en-US'),pct=n=>Math.round(n*100);
 const sel=$('#pick');
 ['Manhattan','Bronx','Brooklyn','Queens','Staten Island'].forEach(b=>{const g=document.createElement('optgroup');g.label=b;D.districts.filter(d=>d.borough===b).sort((x,y)=>x.cd-y.cd).forEach(d=>{const o=document.createElement('option');o.value=d.id;o.textContent=d.cd+' · '+d.name;g.appendChild(o)});sel.appendChild(g)});
-let ch=0,cur=D.districts.find(d=>d.id==='MN03')||D.districts[0],hov=null,picked=false,az=0,azT=0,tl=0,tlT=0;
+let ch=0,cur=D.districts.find(d=>d.id==='MN03')||D.districts[0],hov=null,picked=false,az=0,azT=0,tl=0,tlT=0,zm=1,zT=1,pnx=0,pnz=0,pnxT=0,pnzT=0,pinch=false;
 sel.value=cur.id;
 const F=D.facilities.map(f=>{const q=proj(f.lon,f.lat);return Object.assign({},f,{x:q[0],z:-q[1]})});
 const S=D.sites.map(f=>{const q=proj(f.lon,f.lat);return Object.assign({},f,{x:q[0],z:-q[1]})});
@@ -135,14 +137,22 @@ let vo=0,voT=0;
 function applyView(){const w=innerWidth,h=innerHeight;if(w<h)cam.setViewOffset(w,h,0,Math.round(vo),w,h);else cam.clearViewOffset();cam.updateProjectionMatrix()}
 function fitView(){const w=innerWidth,h=innerHeight;if(w>=h){voT=0;return}const lg=$('.legend').getBoundingClientRect(),tp=$('.top').getBoundingClientRect(),top=Math.max(lg.bottom,tp.bottom)+8,c=document.querySelector('.ch[data-ch="'+ch+'"] .card');let bot=c?c.getBoundingClientRect().top:h*.6;bot=Math.min(Math.max(bot,top+120),h);voT=h/2-(top+bot)/2}
 function size(){const w=innerWidth,h=innerHeight;GL.setPixelRatio(Math.min(devicePixelRatio,w<700?1.5:2));GL.setSize(w,h,false);cam.aspect=w/h;fitView();vo=voT;applyView()}
-addEventListener('resize',()=>{size();ct=camT()});addEventListener('scroll',fitView,{passive:true});size();ct=camT();cp.copy(ct[0]);cl.copy(ct[1]);
-const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){ch=+e.target.dataset.ch;fitView();ct=camT();if(ch!==0){azT=0;tlT=0}}}),{threshold:.4});
+addEventListener('resize',()=>{size();ct=camT()});addEventListener('scroll',fitView,{passive:true});
+const zg=$('#gl'),pts=new Map();let pd=0,pl=null;
+function setZ(v){zT=Math.max(1,Math.min(7,v));if(zT<1.02){zT=1;pnxT=0;pnzT=0}zg.style.touchAction=zT>1.05?'none':'pan-y'}
+function panBy(dx,dy){const dist=cam.position.distanceTo(cl),wpp=2*dist*Math.tan(cam.fov*Math.PI/360)/innerHeight,r=new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld,0),f=new THREE.Vector3();r.y=0;r.normalize();cam.getWorldDirection(f);f.y=0;f.normalize();pnxT+=-r.x*dx*wpp+f.x*dy*wpp;pnzT+=-r.z*dx*wpp+f.z*dy*wpp;const lim=cp.distanceTo(cl)*.7,len=Math.hypot(pnxT,pnzT);if(len>lim){pnxT*=lim/len;pnzT*=lim/len}}
+zg.addEventListener('pointerdown',e=>{pts.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pts.size===2){pinch=true;const a=[...pts.values()];pd=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y)}else if(pts.size===1&&zT>1.05){pl=1;zg.style.cursor='grabbing'}});
+addEventListener('pointermove',e=>{const p=pts.get(e.pointerId);if(!p)return;const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;if(pts.size>=2){const a=[...pts.values()],d=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);if(pd>0)setZ(zT*d/pd);pd=d;return}if(pl)panBy(dx,dy)});
+const zup=e=>{pts.delete(e.pointerId);if(pts.size<2)pd=0;if(!pts.size){pl=null;zg.style.cursor='grab';setTimeout(()=>{if(!pts.size)pinch=false},80)}};addEventListener('pointerup',zup);addEventListener('pointercancel',zup);
+addEventListener('wheel',e=>{if(e.ctrlKey||e.metaKey){e.preventDefault();setZ(zT*Math.exp(-e.deltaY*.01))}},{passive:false});
+$('#zin').addEventListener('click',()=>setZ(zT*1.6));$('#zout').addEventListener('click',()=>setZ(zT/1.6));$('#zrs').addEventListener('click',()=>{setZ(1);pnxT=0;pnzT=0});size();ct=camT();cp.copy(ct[0]);cl.copy(ct[1]);
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){ch=+e.target.dataset.ch;fitView();ct=camT();setZ(1);pnxT=0;pnzT=0;if(ch!==0){azT=0;tlT=0}}}),{threshold:.4});
 document.querySelectorAll('.ch').forEach(s=>io.observe(s));
 function choose(id){cur=D.districts.find(d=>d.id===id)||cur;picked=true;sel.value=cur.id;rebuild();ct=camT()}
 sel.addEventListener('change',()=>choose(sel.value));
 const ray=new THREE.Raycaster(),mv=new THREE.Vector2(),tip=$('#tip');
 const hit=e=>{mv.set(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);ray.setFromCamera(mv,cam);const h=ray.intersectObjects(pick)[0];return h?h.object.userData.id:null};
-let drag=false,sx=0,sy=0,lx=0,ly=0,moved=0;const gl=$('#gl');gl.addEventListener('pointerdown',e=>{if(ch!==0)return;drag=true;moved=0;sx=lx=e.clientX;sy=ly=e.clientY;gl.style.cursor='grabbing'});const stop=e=>{drag=false;gl.style.cursor='grab';if(e&&e.pointerType&&e.pointerType!=='mouse'){hov=null;tip.style.display='none'}};addEventListener('pointerup',stop);addEventListener('pointercancel',stop);addEventListener('pointermove',e=>{if(drag){moved=Math.max(moved,Math.hypot(e.clientX-sx,e.clientY-sy));azT-=(e.clientX-lx)*.006;if(e.pointerType==='mouse')tlT=Math.max(-.6,Math.min(1,tlT+(e.clientY-ly)*.004));lx=e.clientX;ly=e.clientY;tip.style.display='none';return}if(e.target.id!=='gl'){hov=null;tip.style.display='none';return}hov=hit(e);if(hov){const d=TW[hov].d;tip.textContent=d.name+' · '+fmt(d.last12.refuse)+' t';tip.style.left=(e.clientX+14)+'px';tip.style.top=(e.clientY+14)+'px';tip.style.display='block'}else tip.style.display='none'});
+let drag=false,sx=0,sy=0,lx=0,ly=0,moved=0;const gl=$('#gl');gl.addEventListener('pointerdown',e=>{if(ch!==0||zT>1.05)return;drag=true;moved=0;sx=lx=e.clientX;sy=ly=e.clientY;gl.style.cursor='grabbing'});const stop=e=>{drag=false;gl.style.cursor='grab';if(e&&e.pointerType&&e.pointerType!=='mouse'){hov=null;tip.style.display='none'}};addEventListener('pointerup',stop);addEventListener('pointercancel',stop);addEventListener('pointermove',e=>{if(pinch||pl)return;if(drag){moved=Math.max(moved,Math.hypot(e.clientX-sx,e.clientY-sy));azT-=(e.clientX-lx)*.006;if(e.pointerType==='mouse')tlT=Math.max(-.6,Math.min(1,tlT+(e.clientY-ly)*.004));lx=e.clientX;ly=e.clientY;tip.style.display='none';return}if(e.target.id!=='gl'){hov=null;tip.style.display='none';return}hov=hit(e);if(hov){const d=TW[hov].d;tip.textContent=d.name+' · '+fmt(d.last12.refuse)+' t';tip.style.left=(e.clientX+14)+'px';tip.style.top=(e.clientY+14)+'px';tip.style.display='block'}else tip.style.display='none'});
 addEventListener('click',e=>{if(e.target.id!=='gl'||moved>5)return;const id=hit(e);if(id)choose(id)});
 const clock=new THREE.Clock(),v3=new THREE.Vector3();
 (function loop(){requestAnimationFrame(loop);const dt=clock.getDelta();time+=dt;
@@ -157,7 +167,7 @@ fo(usM,ch>=3?.2:0);fo(usL,ch>=3?.45:0);usG.visible=usM.opacity>.004||usL.opacity
 const ids=near();routes.forEach(r=>fo(r.ln.material,ch>=3?(ids.has(r.r.facilityId)?.95:.22):0));
 beams.visible=ch===2;PT.visible=ch>=3;
 if(PT.visible)routes.forEach((r,i)=>{for(let j=0;j<4;j++){const t=(time*(r.r.mode==='rail'?.05:.09)+j/4+i*.13)%1,p=r.cv.getPoint(t);pa.set([p.x,p.y,p.z],(i*4+j)*3)}pg.attributes.position.needsUpdate=true});
-if(Math.abs(voT-vo)>.3){vo+=(voT-vo)*.1;applyView()}cp.lerp(ct[0],.045);cl.lerp(ct[1],.045);az+=(azT-az)*.08;tl+=(tlT-tl)*.08;const rx=cp.x-cl.x,rz=cp.z-cl.z,ca=Math.cos(az),sa=Math.sin(az);cam.position.set(cl.x+rx*ca+rz*sa+Math.sin(time*.2)*(ch<3&&!drag?3:0),cl.y+(cp.y-cl.y)*(1+tl),cl.z-rx*sa+rz*ca);cam.lookAt(cl);
+if(Math.abs(voT-vo)>.3){vo+=(voT-vo)*.1;applyView()}cp.lerp(ct[0],.045);cl.lerp(ct[1],.045);az+=(azT-az)*.08;tl+=(tlT-tl)*.08;const rx=cp.x-cl.x,rz=cp.z-cl.z,ca=Math.cos(az),sa=Math.sin(az);zm+=(zT-zm)*.15;pnx+=(pnxT-pnx)*.2;pnz+=(pnzT-pnz)*.2;const iz=1/zm;cam.position.set(cl.x+pnx+(rx*ca+rz*sa+Math.sin(time*.2)*(ch<3&&!drag?3:0))*iz,cl.y+(cp.y-cl.y)*(1+tl)*iz,cl.z+pnz+(-rx*sa+rz*ca)*iz);cam.lookAt(cl.x+pnx,cl.y,cl.z+pnz);
 const W=innerWidth,H=innerHeight;
 labels.forEach(l=>{if(!l.test()||!l.t){l.el.style.display='none';return}v3.copy(l.v).project(cam);if(v3.z>1){l.el.style.display='none';return}l.el.style.display='block';l.el.style.left=((v3.x*.5+.5)*W)+'px';l.el.style.top=((-v3.y*.5+.5)*H)+'px'});
 GL.render(scene,cam)})();
